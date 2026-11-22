@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>How Does PagedAttention Work in vLLM? | rlm.md</title>
+    <meta name="description" content="PagedAttention stores the KV cache in fixed-size blocks mapped by a block table, like OS paging. How blocks, copy-on-write, preemption and prefix caching work.">
+    <meta name="keywords" content="PagedAttention, vLLM, KV cache, block table, block size, copy-on-write, prefix caching, preemption, memory fragmentation">
+    <link rel="canonical" href="https://rlm.md/blog/how-does-pagedattention-work-in-vllm.html">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://rlm.md/blog/how-does-pagedattention-work-in-vllm.html">
+    <meta property="og:title" content="How Does PagedAttention Work in vLLM?">
+    <meta property="og:description" content="PagedAttention treats the KV cache like virtual memory: fixed-size blocks, a per-request block table, and copy-on-write sharing. Here is the mechanism, step by step.">
+    <meta property="og:site_name" content="rlm.md">
+    <meta property="og:image" content="https://rlm.md/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="How Does PagedAttention Work in vLLM?">
+    <meta name="twitter:description" content="How vLLM&#x27;s PagedAttention maps logical KV blocks to physical blocks, shares them with copy-on-write, and powers prefix caching.">
+    <meta name="twitter:image" content="https://rlm.md/og-image.jpg">
+    <meta name="ai-content" content="allowed">
+    <meta name="ai-topic" content="PagedAttention, vLLM, KV cache, block table, block size, copy-on-write, prefix caching, preemption, memory fragmentation">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext x='16' y='24' font-family='monospace' font-weight='800' font-size='14' fill='%23c9a84c' text-anchor='middle'%3Erlm%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="../style.css">
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://rlm.md/blog/how-does-pagedattention-work-in-vllm.html#article",
+      "headline": "How Does PagedAttention Work in vLLM?",
+      "description": "PagedAttention stores the KV cache in fixed-size blocks mapped by a block table, like OS paging. How blocks, copy-on-write, preemption and prefix caching work.",
+      "url": "https://rlm.md/blog/how-does-pagedattention-work-in-vllm.html",
+      "datePublished": "2026-11-22",
+      "dateModified": "2026-11-22",
+      "author": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "isPartOf": {
+        "@id": "https://rlm.md/#website"
+      },
+      "mainEntityOfPage": {
+        "@id": "https://rlm.md/blog/how-does-pagedattention-work-in-vllm.html#article"
+      },
+      "wordCount": "1535"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does PagedAttention change the model's outputs?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The paper says vLLM improves throughput without affecting model accuracy at all. PagedAttention changes where keys and values live in memory and how the kernel reads them, not the attention math."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is PagedAttention the same thing as prefix caching?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. PagedAttention is the block-based memory layout and kernel. Automatic prefix caching is a feature built on top of it that hashes full blocks and reuses them across requests that share the same leading tokens."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why did vLLM move the default block size to 64?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The November 2026 pull request cites per-block bookkeeping overhead as the motivation. It also says a 16 versus 64 benchmark on a real serving workload was still missing, and ROCm keeps 16-token blocks by default."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Should I set the block size back to 16?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Consider it if your requests are short or share short prefixes, since waste and prefix-cache hits both work at block granularity. Pass --block-size 16 and compare throughput and cache hit rate on your own traffic before you decide."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does vLLM still swap KV blocks to CPU memory?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The original paper supported both swapping and recomputation. The current optimization docs say V1 defaults to recomputation, which rebuilds the evicted cache in one prefill pass when the request resumes."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <style>
+        .blog-meta { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-dim); margin-bottom: 3rem; }
+        .blog-body h2 { margin-top: 3rem; }
+        .blog-body p { color: var(--text-muted); }
+        .blog-body strong { color: var(--text); }
+        .blog-back { display: inline-block; font-family: var(--font-mono); font-size: 0.82rem; color: var(--accent); margin-bottom: 2rem; border-bottom: 1px solid transparent; }
+        .blog-back:hover { border-bottom-color: var(--accent); }
+        .ref-list { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.06); }
+        .ref-list h3 { font-size: 1rem; color: var(--text-dim); margin-bottom: 1rem; }
+        .ref-list ol { padding-left: 1.5rem; }
+        .ref-list li { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.6rem; line-height: 1.5; }
+        .comparison-table { width: 100%; border-collapse: collapse; margin: 2rem 0; font-size: 0.9rem; }
+        .comparison-table th, .comparison-table td { padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .comparison-table th { color: var(--accent); font-family: var(--font-mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .comparison-table td { color: var(--text-muted); }
+        .comparison-table td:first-child { color: var(--text); font-weight: 600; }
+    </style>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ETT0C9RLG0"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-ETT0C9RLG0');
+</script>
+<script>
+  // AI answer-engine attribution: capture utm/app/referrer signals on landing
+  (function(){
+    try {
+      var q = new URLSearchParams(location.search);
+      var ref = document.referrer || '';
+      var refHost = '';
+      if (ref) { try { refHost = new URL(ref).hostname; } catch(e) {} }
+      var ua = navigator.userAgent || '';
+      var hint = /ChatGPT|OAI-/i.test(ua) ? 'chatgpt-app' : /Perplexity/i.test(ua) ? 'perplexity-app' : /Claude/i.test(ua) ? 'claude-app' : '';
+      gtag('event', 'ai_attribution', {
+        ai_utm: q.get('utm_source') || '(none)',
+        ai_ref: refHost || '(direct)',
+        ai_ua_hint: hint || '(none)'
+      });
+    } catch(e) {}
+  })();
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+    <a href="/" class="site-logo">rlm<span class="dot">.md</span></a>
+    <button class="nav-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">///</button>
+    <ul class="nav-links">
+        <li><a href="../">Home</a></li>
+        <li><a href="../fundamentals.html">Fundamentals</a></li>
+        <li><a href="../techniques.html">Techniques</a></li>
+        <li><a href="../research.html">Research</a></li>
+        <li><a href="../rlm-vs-llm.html">RLM vs LLM</a></li>
+        <li><a href="../applications.html">Applications</a></li>
+        <li><a href="../resources.html">Resources</a></li>
+        <li><a href="./" class="active">Blog</a></li>
+    </ul>
+</nav>
+
+<div class="page-body">
+<div class="container">
+
+    <a href="./" class="blog-back">Back to Blog</a>
+
+    <div class="page-header fade-in">
+        <h1>How Does PagedAttention Work in vLLM?</h1>
+        <p class="lead">PagedAttention manages the KV cache the way an operating system manages memory pages. This is how the blocks, block tables, sharing and preemption actually work, and what changed in current vLLM.</p>
+    </div>
+
+    <div class="blog-meta">November 22, 2026</div>
+
+    <div class="blog-body fade-in">
+        <p><strong>The short version:</strong> PagedAttention splits each request's KV cache into fixed-size blocks of tokens and stores those blocks anywhere in GPU memory, the way an operating system maps virtual pages to physical frames. A per-request block table maps logical blocks to physical blocks, so vLLM allocates memory only as tokens arrive and wastes at most one partly filled block per sequence. The same table lets sequences share blocks, with copy-on-write, for parallel sampling, beam search and automatic prefix caching.</p>
+
+        <h2>What problem was PagedAttention built to fix?</h2>
+        <p>Before vLLM, serving systems stored each request's KV cache in one contiguous chunk. The <a href="https://arxiv.org/abs/2309.06180">PagedAttention paper</a> (Kwon et al., SOSP 2023) says these systems pre-allocated a chunk sized to the request's maximum length, for example 2,048 tokens. That design wastes memory in three ways:</p>
+        <ul>
+            <li><strong>Reservation.</strong> Slots held for tokens the request has not generated yet. They get used eventually, but other requests cannot use them in the meantime.</li>
+            <li><strong>Internal fragmentation.</strong> Slots reserved for the maximum length that the request never reaches, because it stopped early.</li>
+            <li><strong>External fragmentation.</strong> Gaps left by the memory allocator (the paper names the buddy allocator) between chunks of different sizes.</li>
+        </ul>
+        <p>The paper's profiling found that only 20.4% to 38.2% of KV cache memory held actual token states in the systems it measured. In vLLM the same figure was 96.3%. The <a href="https://vllm.ai/blog/2023-06-20-vllm">vLLM launch blog</a> states the same result another way: existing systems "waste 60% - 80% of memory," while PagedAttention wastes "under 4%." Less waste means more requests fit in one batch, which is where the throughput gain comes from. The cache size formula is in our post on <a href="kv-cache-vram-for-128k-context.html">KV cache VRAM for a 128K context</a>.</p>
+
+        <h2>How do blocks and block tables work?</h2>
+        <p>The paper borrows the virtual memory analogy directly: "one can think of blocks as pages, tokens as bytes, and requests as processes." A KV block holds the keys and values for a fixed number of tokens. Each request sees a list of <em>logical</em> blocks that fill left to right. The GPU holds a pool of <em>physical</em> blocks of the same size, carved out of memory when the engine starts.</p>
+        <p>The block manager keeps a block table for each request. Each entry records which physical block backs a logical block and how many of its slots are filled. Logical blocks that sit next to each other do not need to sit next to each other in GPU memory. The attention kernel is the part that makes this work. It reads keys and values block by block, following the table, instead of assuming one contiguous tensor. Because every block has the same size, external fragmentation disappears. Because a new physical block is allocated only when the previous one is full, the waste for a request stays within one block.</p>
+
+        <h2>What does a worked example look like?</h2>
+        <p>Take one request with a 40-token prompt and a block size of 16. The physical block numbers below are arbitrary, which is the point.</p>
+        <ol>
+            <li><strong>Prefill.</strong> vLLM needs 3 logical blocks for 40 tokens: 16 + 16 + 8. It maps logical block 0 to physical block 7, logical block 1 to physical block 1, and logical block 2 to physical block 3. The block table reads <code>[7, 1, 3]</code>, with fill counts <code>[16, 16, 8]</code>.</li>
+            <li><strong>First decode step.</strong> The new token's keys and values go into slot 9 of logical block 2. No allocation happens. The fill count for that entry becomes 9.</li>
+            <li><strong>Decode steps 2 to 8.</strong> Tokens 42 to 48 fill the rest of physical block 3. The table is still <code>[7, 1, 3]</code>, now with every block full.</li>
+            <li><strong>Token 49.</strong> The last block is full, so vLLM takes a free physical block, say block 12, and appends it. The table becomes <code>[7, 1, 3, 12]</code>, with 1 slot filled in the new block.</li>
+            <li><strong>Finish.</strong> When the request ends, blocks 7, 1, 3 and 12 return to the free pool, ready for any other request.</li>
+        </ol>
+        <p>At no point did the request hold memory for a 2,048-token maximum. The most it ever wasted was 15 empty slots in its last block.</p>
+
+        <h2>How does copy-on-write let sequences share memory?</h2>
+        <p>Because the table is an indirection, two logical blocks can point at one physical block. vLLM keeps a reference count on each physical block. In parallel sampling, several outputs come from one prompt, so all of them map their prompt blocks to the same physical blocks. When a sample needs to write into a shared block whose count is above 1, vLLM copies that one block to a new physical block, writes there, and decrements the count. This is the same copy-on-write trick an OS uses when a process forks. Only the last, partly filled prompt block ever gets copied.</p>
+        <p>Beam search shares more. Candidates that diverge late share most of their history, and when a candidate drops out of the beam, its blocks are released and any block whose count reaches 0 is freed. In the paper's tests, sharing saved 6.1% to 9.8% of memory for parallel sampling and 37.6% to 55.2% for beam search on the Alpaca trace, and 16.2% to 30.5% and 44.3% to 66.3% on ShareGPT.</p>
+
+        <h2>What happens when the GPU runs out of blocks?</h2>
+        <p>vLLM preempts requests. The original design used first-come-first-served scheduling and evicted the newest requests first. Since all blocks of a sequence are read together, eviction is all or nothing per sequence, and beams of one request are preempted as a group. The paper offers two ways to bring an evicted request back:</p>
+        <ul>
+            <li><strong>Swapping.</strong> Copy the evicted blocks to CPU memory and copy them back later. Small blocks make this slow, because many small transfers cannot use the full PCIe bandwidth.</li>
+            <li><strong>Recomputation.</strong> Drop the blocks and rebuild them later. The prompt and the tokens generated so far are joined into one new prompt, so the rebuild runs as a single prefill pass.</li>
+        </ul>
+        <p>The paper found recomputation faster at small block sizes, swapping faster at large ones, and the two about equal from 16 to 64. Current vLLM picks one. The <a href="https://docs.vllm.ai/en/latest/configuration/optimization.html">optimization docs</a> say: "In vLLM V1, the default preemption mode is <code>RECOMPUTE</code> rather than <code>SWAP</code>."</p>
+
+        <h2>How big should a block be?</h2>
+        <p>Blocks that are too small leave the GPU underused when the kernel reads the cache. Blocks that are too large bring back internal fragmentation and make sharing less likely. In the paper, sizes 16 to 128 did best on ShareGPT, while only 16 and 32 did well on the shorter Alpaca sequences. The authors wrote that "vLLM sets its default block size as 16."</p>
+        <p>That default has changed. A <a href="https://github.com/vllm-project/vllm/pull/63231">pull request merged on November 5, 2026</a> raised the default <code>--block-size</code> from 16 to 64, citing per-block bookkeeping overhead. The <a href="https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py">v0.34.0 cache config</a> sets <code>DEFAULT_BLOCK_SIZE</code> to 64. Attention backends that prefer another size still override it, and ROCm keeps 16. The pull request itself notes that a 16 versus 64 throughput benchmark on a real workload was still missing, so treat 64 as a default, not a proven optimum for your traffic.</p>
+
+        <h2>How does automatic prefix caching build on blocks?</h2>
+        <p>The paper already sketched shared prefixes: map a new request's logical blocks onto cached physical blocks, as an OS shares a library across processes. Current vLLM does this automatically. The <a href="https://docs.vllm.ai/en/latest/design/prefix_caching.html">prefix caching design doc</a> says vLLM hashes "each kv-cache block by the tokens in the block and the tokens in the prefix before the block," chaining each block's hash to its parent. A new request whose leading blocks hash the same reuses those physical blocks and skips their prefill. Freed blocks with a reference count of 0 stay cached until the least recently used one is evicted. The <a href="https://vllm.ai/blog/2025-01-27-v1-alpha-release">V1 release post</a> says prefix caching is on by default and costs "less than 1% decrease in throughput even when the cache hit rate is 0%."</p>
+        <p>Two details matter in practice. First, the design doc says "We only cache full blocks," so the hit granularity is the block size. In our worked example, a shared 40-token prefix gives 32 reusable tokens at block size 16, but none at block size 64. Second, the <a href="https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html">feature docs</a> say it "does not reduce the time of generating new tokens." For <a href="https://arxiv.org/abs/2512.24601">Recursive Language Models</a>, which send many sub-calls that start with the same instructions, this is the mechanism behind cheaper repeated prefixes. Our post on <a href="does-prompt-caching-cut-rlm-sub-call-costs.html">prompt caching for RLM sub-calls</a> covers the cost side, and the <a href="how-to-run-rlm-qwen3-8b-locally-with-vllm.html">RLM-Qwen3-8B on vLLM guide</a> shows a local setup.</p>
+
+        <h2>The bottom line</h2>
+        <p>PagedAttention is virtual memory for the KV cache. Fixed-size blocks remove external fragmentation, on-demand allocation caps waste at one block per sequence, and a block table with reference counts makes sharing and copy-on-write cheap. The paper credits this design with 2 to 4 times the throughput of FasterTransformer and Orca at the same latency. If you tune anything, look at block size: the default moved from 16 to 64 in late 2026, and it sets both waste per sequence and how finely prefix cache hits can land.</p>
+    </div>
+
+        <div class="ref-list">
+        <h3>References &amp; Further Reading</h3>
+        <ol>
+            <li>Kwon, W., Li, Z., Zhuang, S., et al. "Efficient Memory Management for Large Language Model Serving with PagedAttention." SOSP 2023, arXiv:2309.06180. Block tables, the three waste types, 20.4% to 38.2% vs 96.3% memory use, copy-on-write, swapping vs recomputation, block size study, default of 16, 2 to 4 times throughput. <a href="https://arxiv.org/abs/2309.06180">arxiv.org/abs/2309.06180</a></li>
+            <li>Kwon, W., Li, Z., Zhuang, S., et al. "vLLM: Easy, Fast, and Cheap LLM Serving with PagedAttention." vLLM blog, June 20, 2023. 60% to 80% waste in existing systems and under 4% with PagedAttention. <a href="https://vllm.ai/blog/2023-06-20-vllm">vllm.ai/blog/2023-06-20-vllm</a></li>
+            <li>vLLM Team. "vLLM V1: A Major Upgrade to vLLM's Core Architecture." vLLM blog, January 27, 2025. Prefix caching on by default with under 1% throughput cost at 0% hit rate. <a href="https://vllm.ai/blog/2025-01-27-v1-alpha-release">vllm.ai/blog/2025-01-27-v1-alpha-release</a></li>
+            <li>vLLM project. "Automatic Prefix Caching" design document. docs.vllm.ai, accessed November 2026. Block hashing by prefix and block tokens, full blocks only, reference counts and LRU eviction. <a href="https://docs.vllm.ai/en/latest/design/prefix_caching.html">docs.vllm.ai/en/latest/design/prefix_caching.html</a></li>
+            <li>vLLM project. "Automatic Prefix Caching" feature page. docs.vllm.ai, accessed November 2026. Prefix caching does not reduce decode time. <a href="https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html">docs.vllm.ai/en/latest/features/automatic_prefix_caching.html</a></li>
+            <li>vLLM project. "Optimization and Tuning." docs.vllm.ai, accessed November 2026. V1 default preemption mode is RECOMPUTE, and tuning advice for frequent preemption. <a href="https://docs.vllm.ai/en/latest/configuration/optimization.html">docs.vllm.ai/en/latest/configuration/optimization.html</a></li>
+            <li>vLLM project. "[Core] Change default --block-size from 16 to 64." GitHub pull request #63231, merged November 5, 2026. New default block size, ROCm exception, missing benchmark. <a href="https://github.com/vllm-project/vllm/pull/63231">github.com/vllm-project/vllm/pull/63231</a></li>
+            <li>vLLM project. vllm/config/cache.py at tag v0.34.0. DEFAULT_BLOCK_SIZE of 64 and enable_prefix_caching defaulting to True. <a href="https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py">github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py</a></li>
+            <li>Zhang, A. L., Kraska, T., Khattab, O. "Recursive Language Models." arXiv:2512.24601, December 2025. RLMs issue many recursive sub-calls over a long prompt held outside the context window. <a href="https://arxiv.org/abs/2512.24601">arxiv.org/abs/2512.24601</a></li>
+        </ol>
+    </div>
+
+</div>
+</div>
+        <section class="section" id="faq">
+            <div class="section-label" style="font-size: 12px; font-weight: 600; color: var(--accent, #0d9488); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;">FAQ</div>
+            <h2>Frequently asked questions</h2>
+            <div style="margin-top: 20px;">
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Does PagedAttention change the model&#x27;s outputs?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">No. The paper says vLLM improves throughput without affecting model accuracy at all. PagedAttention changes where keys and values live in memory and how the kernel reads them, not the attention math.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Is PagedAttention the same thing as prefix caching?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">No. PagedAttention is the block-based memory layout and kernel. Automatic prefix caching is a feature built on top of it that hashes full blocks and reuses them across requests that share the same leading tokens.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Why did vLLM move the default block size to 64?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The November 2026 pull request cites per-block bookkeeping overhead as the motivation. It also says a 16 versus 64 benchmark on a real serving workload was still missing, and ROCm keeps 16-token blocks by default.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Should I set the block size back to 16?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">Consider it if your requests are short or share short prefixes, since waste and prefix-cache hits both work at block granularity. Pass --block-size 16 and compare throughput and cache hit rate on your own traffic before you decide.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Does vLLM still swap KV blocks to CPU memory?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The original paper supported both swapping and recomputation. The current optimization docs say V1 defaults to recomputation, which rebuilds the evicted cache in one prefill pass when the request resumes.</p>
+                </div>
+            </div>
+        </section>
+
+<footer class="site-footer">
+    <p>rlm.md -- Built to explain, not to impress. Content updated September 2026.</p>
+</footer>
+
+<script>
+const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); }});
+}, { threshold: 0.01 });
+document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+document.querySelectorAll('.nav-links a').forEach(a => {
+    a.addEventListener('click', () => document.querySelector('.nav-links').classList.remove('open'));
+});
+</script>
+</body>
+</html>
