@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>What Is BrowseComp-Plus and Why Do Long-Context Papers Use It? | rlm.md</title>
+    <meta name="description" content="BrowseComp-Plus keeps 830 BrowseComp questions but swaps the live web for a fixed 100,195-document corpus, so retriever and model effects can be measured apart.">
+    <meta name="keywords" content="BrowseComp-Plus, BrowseComp, deep research benchmark, fixed corpus, hard negatives, retriever evaluation, Qwen3-Embedding, BM25, long-context benchmark, recursive language models, multi-hop QA">
+    <link rel="canonical" href="https://rlm.md/blog/what-is-browsecomp-plus.html">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://rlm.md/blog/what-is-browsecomp-plus.html">
+    <meta property="og:title" content="What Is BrowseComp-Plus and Why Do Long-Context Papers Use It?">
+    <meta property="og:description" content="BrowseComp-Plus freezes OpenAI&#x27;s BrowseComp into 830 human-verified questions over a fixed 100,195-document corpus. Here is how it was built, what it measures, and why RLM papers use a 1,000-document slice of it.">
+    <meta property="og:site_name" content="rlm.md">
+    <meta property="og:image" content="https://rlm.md/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="What Is BrowseComp-Plus and Why Do Long-Context Papers Use It?">
+    <meta name="twitter:description" content="BrowseComp-Plus explained: 830 verified questions, a fixed 100K-document corpus, and why long-context papers load 1,000 of those documents into one input.">
+    <meta name="twitter:image" content="https://rlm.md/og-image.jpg">
+    <meta name="ai-content" content="allowed">
+    <meta name="ai-topic" content="BrowseComp-Plus, BrowseComp, deep research benchmark, fixed corpus, hard negatives, retriever evaluation, Qwen3-Embedding, BM25, long-context benchmark, recursive language models, multi-hop QA">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext x='16' y='24' font-family='monospace' font-weight='800' font-size='14' fill='%23c9a84c' text-anchor='middle'%3Erlm%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="../style.css">
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://rlm.md/blog/what-is-browsecomp-plus.html#article",
+      "headline": "What Is BrowseComp-Plus and Why Do Long-Context Papers Use It?",
+      "description": "BrowseComp-Plus keeps 830 BrowseComp questions but swaps the live web for a fixed 100,195-document corpus, so retriever and model effects can be measured apart.",
+      "url": "https://rlm.md/blog/what-is-browsecomp-plus.html",
+      "datePublished": "2026-12-05",
+      "dateModified": "2026-12-05",
+      "author": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "isPartOf": {
+        "@id": "https://rlm.md/#website"
+      },
+      "mainEntityOfPage": {
+        "@id": "https://rlm.md/blog/what-is-browsecomp-plus.html#article"
+      },
+      "wordCount": "1349"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is BrowseComp-Plus the same as BrowseComp?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. It uses a subset of BrowseComp's questions, 830 of 1,266, and replaces live web search with a fixed corpus. Scores on the two are not directly comparable, because the search tool, the corpus and the question set all differ."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why are there only 830 questions?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The team kept only questions whose full evidence chain human annotators could confirm from scraped documents. Questions were dropped when o3 found no evidence, when a cited page could not be scraped, or when annotators could not gather enough evidence in a reasonable effort."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What are gold documents versus evidence documents?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Evidence documents support one or more clues needed to answer the question. Gold documents are the subset that also contain the final answer, even if it appears in a paraphrased or implicit form. The corpus averages 6.1 evidence and 2.9 gold documents per query."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How expensive is it to run the full benchmark?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The repository estimates about $1,000 to evaluate all 830 queries with a frontier model such as o3. To lower that barrier, the authors publish full trajectory files for their expensive baselines, and long-context papers often run a sampled subset instead."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I plug in my own retriever?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The repository ships prebuilt BM25 and Qwen3-Embedding indexes and a guide for custom retrievers. It also provides TREC relevance files, so you can score retrieval alone with Recall@k and nDCG@k and submit results to a public leaderboard."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <style>
+        .blog-meta { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-dim); margin-bottom: 3rem; }
+        .blog-body h2 { margin-top: 3rem; }
+        .blog-body p { color: var(--text-muted); }
+        .blog-body strong { color: var(--text); }
+        .blog-back { display: inline-block; font-family: var(--font-mono); font-size: 0.82rem; color: var(--accent); margin-bottom: 2rem; border-bottom: 1px solid transparent; }
+        .blog-back:hover { border-bottom-color: var(--accent); }
+        .ref-list { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.06); }
+        .ref-list h3 { font-size: 1rem; color: var(--text-dim); margin-bottom: 1rem; }
+        .ref-list ol { padding-left: 1.5rem; }
+        .ref-list li { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.6rem; line-height: 1.5; }
+        .comparison-table { width: 100%; border-collapse: collapse; margin: 2rem 0; font-size: 0.9rem; }
+        .comparison-table th, .comparison-table td { padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .comparison-table th { color: var(--accent); font-family: var(--font-mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .comparison-table td { color: var(--text-muted); }
+        .comparison-table td:first-child { color: var(--text); font-weight: 600; }
+    </style>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ETT0C9RLG0"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-ETT0C9RLG0');
+</script>
+<script>
+  // AI answer-engine attribution: capture utm/app/referrer signals on landing
+  (function(){
+    try {
+      var q = new URLSearchParams(location.search);
+      var ref = document.referrer || '';
+      var refHost = '';
+      if (ref) { try { refHost = new URL(ref).hostname; } catch(e) {} }
+      var ua = navigator.userAgent || '';
+      var hint = /ChatGPT|OAI-/i.test(ua) ? 'chatgpt-app' : /Perplexity/i.test(ua) ? 'perplexity-app' : /Claude/i.test(ua) ? 'claude-app' : '';
+      gtag('event', 'ai_attribution', {
+        ai_utm: q.get('utm_source') || '(none)',
+        ai_ref: refHost || '(direct)',
+        ai_ua_hint: hint || '(none)'
+      });
+    } catch(e) {}
+  })();
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+    <a href="/" class="site-logo">rlm<span class="dot">.md</span></a>
+    <button class="nav-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">///</button>
+    <ul class="nav-links">
+        <li><a href="../">Home</a></li>
+        <li><a href="../fundamentals.html">Fundamentals</a></li>
+        <li><a href="../techniques.html">Techniques</a></li>
+        <li><a href="../research.html">Research</a></li>
+        <li><a href="../rlm-vs-llm.html">RLM vs LLM</a></li>
+        <li><a href="../applications.html">Applications</a></li>
+        <li><a href="../resources.html">Resources</a></li>
+        <li><a href="./" class="active">Blog</a></li>
+    </ul>
+</nav>
+
+<div class="page-body">
+<div class="container">
+
+    <a href="./" class="blog-back">Back to Blog</a>
+
+    <div class="page-header fade-in">
+        <h1>What Is BrowseComp-Plus and Why Do Long-Context Papers Use It?</h1>
+        <p class="lead">BrowseComp-Plus takes OpenAI&#x27;s web-browsing benchmark and freezes the web into a fixed, labeled corpus. This is how it was built, what it scores, and why long-context papers use it.</p>
+    </div>
+
+    <div class="blog-meta">December 5, 2026</div>
+
+    <div class="blog-body fade-in">
+        <p><strong>The short version:</strong> BrowseComp-Plus is a deep-research benchmark from a University of Waterloo-led team. It keeps 830 hard questions from OpenAI's BrowseComp but swaps the live web for a fixed corpus of 100,195 web documents, with human-verified evidence documents and mined hard negatives for every query. Because the corpus never changes, you can swap the retriever or the model and know which one moved the score. Long-context and RLM papers use it because a slice of that corpus makes a multi-hop question set that runs to millions of tokens.</p>
+
+        <h2>Who built BrowseComp-Plus, and where is it published?</h2>
+        <p>The paper is <a href="https://arxiv.org/abs/2508.06600">"BrowseComp-Plus: A More Fair and Transparent Evaluation Benchmark of Deep-Research Agent"</a> (arXiv:2508.06600, August 2025). It has 20 authors, led by Zijian Chen, Xueguang Ma and Shengyao Zhuang, with Wenhu Chen and Jimmy Lin as senior authors. Most are at the University of Waterloo. Others are at the University of Queensland, CSIRO and Carnegie Mellon, plus independent researchers.</p>
+        <p>The code is at <a href="https://github.com/texttron/BrowseComp-Plus">texttron/BrowseComp-Plus</a>. The queries are on Hugging Face as <a href="https://huggingface.co/datasets/Tevatron/browsecomp-plus">Tevatron/browsecomp-plus</a> (830 test rows), and the corpus is a separate dataset, Tevatron/browsecomp-plus-corpus. Both carry the MIT license. The queries and answers ship obfuscated, and a script decrypts them, so the answers do not sit in plain text on the web. The corpus itself is not obfuscated.</p>
+
+        <h2>How does it derive from OpenAI's BrowseComp?</h2>
+        <p><a href="https://arxiv.org/abs/2504.12516">BrowseComp</a> (Wei et al., OpenAI, April 2025) has 1,266 questions that require "persistently navigating the internet in search of hard-to-find, entangled information." Each question stacks several clues, and the answer is a short string that is easy to check. The catch is that agents answer it with live web search APIs, and BrowseComp ships only question-answer pairs, with no supporting pages.</p>
+        <p>The Waterloo team rebuilt the evidence in two stages:</p>
+        <ol>
+            <li><strong>Evidence gathering.</strong> OpenAI o3 with web search got each question and answer and had to return a table of clue, URL and supporting text. It failed on 124 questions. The team scraped the cited pages for the other 1,142 and dropped 137 more where any URL could not be scraped, which left 1,005.</li>
+            <li><strong>Human verification.</strong> Fourteen university student annotators checked each clue against the documents and marked the text spans that support it. They also checked that the clues together answer the full question. When o3's pages fell short, they searched for at least 20 minutes before giving up. They also tagged gold documents, the ones that contain the final answer, even in paraphrased form. Of the 1,005 questions, 830 passed. The work took over 400 hours, with over 80% average agreement in cross-checks.</li>
+        </ol>
+        <p>That is why the count is 830, not 1,266. The kept questions are the ones whose full evidence chain a human could confirm.</p>
+
+        <h2>What is in the fixed corpus, and why does it make retrieval reproducible?</h2>
+        <p>A corpus of only the right answers would be trivial to search, so the team added distractors. GPT-4o split each BrowseComp question into simpler sub-queries, about seven per question on average. Each sub-query went to Google Search through SerpAPI, and up to 100 results per sub-query were scraped. These pages are on topic but do not answer the question, which is what makes them hard negatives.</p>
+        <p>After deduplication the corpus holds <strong>100,195 documents</strong>. Per query there are on average 6.1 evidence documents, 2.9 gold documents and 76.28 hard negatives. A document averages 5,179.2 words.</p>
+        <p>A fixed corpus fixes three problems the authors name in live-web evaluation:</p>
+        <ul>
+            <li><strong>Fairness and reproducibility.</strong> The web changes, and search APIs are black boxes. Two runs months apart see different pages, so two agents are never tested on the same evidence.</li>
+            <li><strong>Transparency.</strong> With known relevant documents, you can grade the retriever the way TREC does, with relevance files (qrels), Recall@k and nDCG@k.</li>
+            <li><strong>Access and cost.</strong> No paid search API is needed. The repo still warns that running all 830 queries with a frontier model such as o3 can cost about $1,000, so it ships full trajectories for the expensive baselines.</li>
+        </ul>
+        <p>Is 100K documents big enough? The authors tested this by adding the FineWeb-Edu 10B-token sample, which took the corpus to 9,771,311 documents. Their conclusion was that 10 times more documents "does not lead to different conclusions" about how retrievers and agents rank.</p>
+
+        <h2>What does BrowseComp-Plus measure?</h2>
+        <p>The main setup gives an agent one search tool. It returns the top 5 documents, each cut to the first 512 tokens. For agents, the paper reports four numbers:</p>
+        <ul>
+            <li><strong>Accuracy:</strong> an LLM judge (gpt-4.1 in the paper) compares the final answer with the ground truth, as in BrowseComp. The current repo script uses Qwen3-32B as the judge.</li>
+            <li><strong>Recall:</strong> the share of human-verified evidence documents the agent retrieved at any point in its run.</li>
+            <li><strong>Search calls:</strong> average search tool calls per query.</li>
+            <li><strong>Calibration error:</strong> how far the agent's stated confidence is from its real accuracy.</li>
+        </ul>
+        <p>Retrievers get a separate, agent-free score: Recall@5, @100 and @1000 and nDCG@10 against both the evidence and gold labels.</p>
+
+        <h2>What does it isolate: the retriever or the reasoner?</h2>
+        <p>Both, one at a time. Hold the model fixed and swap the retriever, and the change is the retriever's effect. GPT-5 went from 55.9% accuracy with BM25 to 70.12% with Qwen3-Embedding-8B, with fewer search calls (23.23 to 21.74). Sonnet 4 and Opus 4 both more than doubled. Hold the retriever fixed and swap the model, and you see the reasoner. With Qwen3-Embedding-8B, gpt-4.1 scored 35.42%, o3 63.49% and Qwen3-32B 10.36%.</p>
+        <p>The oracle test pins the gap down. Given every labeled positive document, gpt-4.1 answered 93.49% of questions and Qwen3-32B 83.25%. So the evidence is enough, and the open model's weak spot is the search loop, not reading. In the paper's words, its "primary limitation lies in performing interleaved reasoning with the search tool." The authors also say this oracle result shows the corpus is sound: annotators checked the misses and found them answerable from the documents.</p>
+
+        <h2>Why do long-context and RLM papers use it?</h2>
+        <p>Because the same evidence labels let you build a long-context task with a guaranteed answer. The <a href="https://arxiv.org/abs/2512.24601">Recursive Language Models paper</a> (Zhang, Kraska and Khattab) samples 150 of the 830 queries, following Sun et al. (2025). For each one it puts 1,000 randomly chosen documents into the input, with the gold and evidence documents guaranteed to be among them. That input is 6M to 11M tokens, well past any frontier context window, and it is scored by percent correct.</p>
+        <p>This setup turns a retrieval benchmark into a multi-hop reading test. No search tool is needed, since everything is in the input. The model has to find several documents that each hold one clue, then join them. That is a different shape from <a href="what-is-the-oolong-benchmark.html">OOLONG</a>, where almost every line counts. Here a few documents out of a thousand matter, but they must be chained. Appendix D.2 of the RLM paper also runs 20 of the 150 tasks at growing document counts to show where plain long-context calls break down.</p>
+        <p>Two other features help. The corpus is fixed, so other teams can rebuild the same input. And retrieval baselines come for free: the RLM paper gives its CodeAct baseline a BM25 tool "following experiments in the original paper." How RLMs actually score in this setting, and how they chain hops with code and sub-calls, is covered in <a href="how-rlms-answer-multi-hop-questions-across-thousands-of-documents.html">how RLMs answer multi-hop questions across thousands of documents</a>. For the broader trade-off between in-context search and a retriever, see <a href="rlm-vs-rag-retrieval-augmented-generation.html">RLM vs RAG</a>.</p>
+
+        <h2>The bottom line</h2>
+        <p>BrowseComp-Plus is BrowseComp with the web frozen: 830 human-verified questions, a 100,195-document corpus with labeled evidence and hard negatives, and metrics for both agents and retrievers. Its value is control. You can change one part of a deep-research system and know what moved. When a paper cites it, check the setup: the original agent-plus-search-tool setting over the full corpus, or a long-context subset such as the RLM paper's 150 queries over 1,000 documents. Those numbers are not comparable.</p>
+    </div>
+
+        <div class="ref-list">
+        <h3>References &amp; Further Reading</h3>
+        <ol>
+            <li>Chen, Z., Ma, X., Zhuang, S., et al. (incl. Chen, W., Lin, J.). "BrowseComp-Plus: A More Fair and Transparent Evaluation Benchmark of Deep-Research Agent." arXiv:2508.06600, August 2025. Authors and affiliations, evidence pipeline (124, 137, 1,005, 830), annotation effort, hard negative mining, corpus statistics, search tool setup, metrics, Tables 1 and 2, oracle and corpus-size ablations. <a href="https://arxiv.org/abs/2508.06600">arxiv.org/abs/2508.06600</a></li>
+            <li>Wei, J., Sun, Z., Papay, S., et al. "BrowseComp: A Simple Yet Challenging Benchmark for Browsing Agents." OpenAI, arXiv:2504.12516, April 2025. The original 1,266-question web-browsing benchmark and its short, verifiable answers. <a href="https://arxiv.org/abs/2504.12516">arxiv.org/abs/2504.12516</a></li>
+            <li>texttron. "BrowseComp-Plus" GitHub repository, accessed December 2026. Obfuscated dataset and decrypt script, prebuilt indexes, Qwen3-32B judge in the evaluation script, top-5 and 512-token tool setting, about $1,000 cost estimate, trajectory files, leaderboard. <a href="https://github.com/texttron/BrowseComp-Plus">github.com/texttron/BrowseComp-Plus</a></li>
+            <li>Tevatron. "browsecomp-plus" and "browsecomp-plus-corpus" datasets. Hugging Face, accessed December 2026. 830 test queries, 100,195 corpus documents, MIT license. <a href="https://huggingface.co/datasets/Tevatron/browsecomp-plus">huggingface.co/datasets/Tevatron/browsecomp-plus</a></li>
+            <li>Zhang, A. L., Kraska, T., Khattab, O. "Recursive Language Models." arXiv:2512.24601, v3, May 2026. BrowseComp-Plus (1K documents) setup: 150 sampled queries following Sun et al. (2025), 1,000 documents with gold and evidence guaranteed, 6M to 11M tokens, BM25 for the CodeAct baseline, Appendix D.2 scaling runs. <a href="https://arxiv.org/abs/2512.24601">arxiv.org/abs/2512.24601</a></li>
+        </ol>
+    </div>
+
+</div>
+</div>
+        <section class="section" id="faq">
+            <div class="section-label" style="font-size: 12px; font-weight: 600; color: var(--accent, #0d9488); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;">FAQ</div>
+            <h2>Frequently asked questions</h2>
+            <div style="margin-top: 20px;">
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Is BrowseComp-Plus the same as BrowseComp?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">No. It uses a subset of BrowseComp&#x27;s questions, 830 of 1,266, and replaces live web search with a fixed corpus. Scores on the two are not directly comparable, because the search tool, the corpus and the question set all differ.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Why are there only 830 questions?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The team kept only questions whose full evidence chain human annotators could confirm from scraped documents. Questions were dropped when o3 found no evidence, when a cited page could not be scraped, or when annotators could not gather enough evidence in a reasonable effort.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">What are gold documents versus evidence documents?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">Evidence documents support one or more clues needed to answer the question. Gold documents are the subset that also contain the final answer, even if it appears in a paraphrased or implicit form. The corpus averages 6.1 evidence and 2.9 gold documents per query.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">How expensive is it to run the full benchmark?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The repository estimates about $1,000 to evaluate all 830 queries with a frontier model such as o3. To lower that barrier, the authors publish full trajectory files for their expensive baselines, and long-context papers often run a sampled subset instead.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Can I plug in my own retriever?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">Yes. The repository ships prebuilt BM25 and Qwen3-Embedding indexes and a guide for custom retrievers. It also provides TREC relevance files, so you can score retrieval alone with Recall@k and nDCG@k and submit results to a public leaderboard.</p>
+                </div>
+            </div>
+        </section>
+
+<footer class="site-footer">
+    <p>rlm.md -- Built to explain, not to impress. Content updated September 2026.</p>
+</footer>
+
+<script>
+const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); }});
+}, { threshold: 0.01 });
+document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+document.querySelectorAll('.nav-links a').forEach(a => {
+    a.addEventListener('click', () => document.querySelector('.nav-links').classList.remove('open'));
+});
+</script>
+</body>
+</html>
