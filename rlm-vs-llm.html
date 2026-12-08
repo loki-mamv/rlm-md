@@ -309,6 +309,7 @@
                 <p>The original <strong>MIT paper</strong> (<a href="https://arxiv.org/abs/2512.24601" target="_blank">arXiv:2512.24601</a>) includes the full algorithm, training data, and post-training recipe. The authors now list it as a NeurIPS 2026 paper (<a href="https://github.com/alexzhang13/rlm/commit/d04208afbad29ca675ab13478c40ee8bebc84bfe" target="_blank">repo README, September 2026</a>). The model weights for RLM-Qwen3-8B are available on HuggingFace (<a href="https://huggingface.co/mit-oasys/rlm-qwen3-8b-v0.1" target="_blank">mit-oasys/rlm-qwen3-8b-v0.1</a>). The <code>pip install rlms</code> package (<a href="https://github.com/alexzhang13/rlm" target="_blank">alexzhang13/rlm</a>, Python 3.11+) provides the reference implementation; its import name is <code>rlm</code>.</p>
                 <p>In May 2026, the reference library (v0.1.2) added an RL training harness built on Prime Intellect's prime-rl. The lab used it to release <a href="https://huggingface.co/mit-oasys/rlm-qwen3-30b-a3b-v0.1" target="_blank">RLM-Qwen3-30B-A3B v0.1</a>, a LoRA adapter for Qwen3-30B-A3B-Instruct-2507. On the lab's own evals, it scores 45.0 on OOLONG-Pairs at 32K tokens, against 42.9 for the untrained base model. The same release changed how runs end: the root model now writes its result to <code>answer["content"]</code> in the REPL and sets <code>answer["ready"] = True</code>, in place of <code>FINAL()</code> or <code>FINAL_VAR()</code> (<a href="https://github.com/alexzhang13/rlm/pull/162" target="_blank">PR #162</a>).</p>
                 <p>In November 2026, Zhang, Chakraborty, and Khattab reported RLM-27B, a Qwen3.8-27B model fine-tuned on synthetic RLM runs. In the RLM harness it averaged 58.5 across eight long-context benchmarks. The untrained Qwen3.8-27B averaged 46.1 in the same harness and 30.5 as a plain model. The harness alone did not help every model: untrained Qwen3-30B-A3B averaged 15.3 as an RLM and 22.6 as a plain model (<a href="https://arxiv.org/html/2611.28298v1" target="_blank">arXiv:2611.28298v1, Table 4</a>).</p>
+                <p>On December 6, 2026, the reference library shipped v0.1.4. It changes the recursive helper: <code>rlm_query</code> now takes the instruction and the context as two separate arguments, so code written for the old one-argument call needs an update (<a href="https://github.com/alexzhang13/rlm/pull/196" target="_blank">PR #196</a>). The release also adds streaming of model output for the OpenAI, Azure OpenAI, Anthropic, and Gemini clients, plus an experimental spec-ptc execution mode that is off by default and needs Python 3.12+ (<a href="https://github.com/alexzhang13/rlm/releases/tag/v0.1.4" target="_blank">v0.1.4 release notes</a>, <a href="https://github.com/alexzhang13/rlm/pull/197" target="_blank">PR #197</a>).</p>
                 <p>This isn't a research curiosity anymore. It's being deployed in production systems for document processing, code analysis, and deep research applications.</p>
             </div>
         </div>
@@ -324,7 +325,7 @@
 </div>
 
 <footer class="site-footer">
-    <p>rlm.md — Built to explain, not to impress. Content updated December 1, 2026.</p>
+    <p>rlm.md — Built to explain, not to impress. Content updated December 8, 2026.</p>
 </footer>
 
 <script>

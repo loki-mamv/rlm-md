@@ -85,7 +85,7 @@
         <p class="lead">Retrieval-Augmented Generation dominated the long-context conversation for three years. RLMs take a fundamentally different path. Here is where each one wins.</p>
     </div>
 
-    <div class="blog-meta">February 2026 &middot; Updated October 2026</div>
+    <div class="blog-meta">February 2026 &middot; Updated December 2026</div>
 
     <div class="blog-body fade-in">
 
@@ -125,6 +125,8 @@
 
         <p><strong>Update, September 2026:</strong> the May 2026 revision of the MIT paper tests this head to head. One baseline is a GPT-5 CodeAct agent with a BM25 retriever, a retrieval-first design close to agentic RAG. On BrowseComp-Plus (1,000 documents, 6M to 11M tokens), it scored 51.0 against 91.3 for RLM(GPT-5). On OOLONG-Pairs, which needs pairwise reasoning over the whole input, it scored 24.7 against 58.0 (<a href="https://arxiv.org/abs/2512.24601v3">arXiv:2512.24601v3, Table 1</a>).</p>
 
+        <p><strong>Update, December 2026:</strong> those scores come from GPT-5, and the gain does not carry over to every model. A November 2026 follow-up by Zhang, Chakraborty, and Khattab ran the RLM harness with open models on eight long-context benchmarks. With Qwen3.8-27B, the RLM averaged 46.1 against 30.5 for the plain model. With the weaker Qwen3-30B-A3B-Instruct-2507, the RLM averaged 15.3, below the plain model's 22.6. On BrowseComp-Plus over the full corpus, the Qwen3.8-27B RLM scored 64.8 and the Qwen3-30B-A3B RLM scored 2.1 (<a href="https://arxiv.org/html/2611.28298v1">arXiv:2611.28298v1, Table 4</a>). The paper has no RAG baseline. If you plan to run an RLM on a small open model, test it against your RAG pipeline before you switch.</p>
+
         <h2>The completeness advantage</h2>
 
         <p>For tasks where completeness matters, RLMs have a structural advantage. Because the model has programmatic access to the entire input, it can implement exhaustive processing strategies. It can iterate over every section of a document, every file in a codebase, every row in a dataset. It can verify that it has processed everything by checking counts, comparing against a known structure, or simply scanning from start to end.</p>
@@ -162,6 +164,7 @@
             <ol>
                 <li>Zhang, A., Kraska, T., & Khattab, O. (2025). Recursive Language Models. <a href="https://arxiv.org/abs/2512.24601v3">arXiv:2512.24601</a> (v3, May 2026). MIT OASYS Lab.</li>
                 <li>Wang, D. (2026). Think, But Don't Overthink: Reproducing Recursive Language Models. <a href="https://arxiv.org/abs/2603.02615">arXiv:2603.02615</a>.</li>
+                <li>Zhang, A. L., Chakraborty, S., & Khattab, O. (2026). Language Model Harnesses can be Compositional Generalizers. <a href="https://arxiv.org/abs/2611.28298">arXiv:2611.28298</a>.</li>
                 <li>Lewis, P., et al. (2020). Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks. NeurIPS 2020.</li>
                 <li>Gao, Y., et al. (2024). Retrieval-Augmented Generation for Large Language Models: A Survey. arXiv:2312.10997.</li>
                 <li>Barnett, S., et al. (2024). Seven Failure Points When Engineering a Retrieval Augmented Generation System. arXiv:2401.05856.</li>
@@ -176,7 +179,7 @@
 </div>
 
 <footer class="site-footer">
-    <p>rlm.md -- Built to explain, not to impress. Content updated October 2026.</p>
+    <p>rlm.md -- Built to explain, not to impress. Content updated December 2026.</p>
 </footer>
 
 <script>
