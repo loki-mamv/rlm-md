@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>How Do You Debug or Visualize an RLM Trajectory? | rlm.md</title>
+    <meta name="description" content="Log each RLM run with RLMLogger, open the JSONL file in the repository visualizer, then check the end state, errors, first plan and sub-calls in order.">
+    <meta name="keywords" content="RLM trajectory, debug RLM, RLMLogger, RLM visualizer, JSONL log, rlm_calls, dspy.RLM trajectory, recursive language model debugging, sub-calls, REPL output, RLM failure modes">
+    <link rel="canonical" href="https://rlm.md/blog/how-to-debug-or-visualize-an-rlm-trajectory.html">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://rlm.md/blog/how-to-debug-or-visualize-an-rlm-trajectory.html">
+    <meta property="og:title" content="How Do You Debug or Visualize an RLM Trajectory?">
+    <meta property="og:description" content="An RLM trajectory records every root turn, code block, REPL output and sub-call. Here is how to log it, which viewers exist, and a nine-step checklist to find a bad run.">
+    <meta property="og:site_name" content="rlm.md">
+    <meta property="og:image" content="https://rlm.md/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="How Do You Debug or Visualize an RLM Trajectory?">
+    <meta name="twitter:description" content="How to log an RLM trajectory, open it in the visualizer, and find a bad run with a nine-step checklist.">
+    <meta name="twitter:image" content="https://rlm.md/og-image.jpg">
+    <meta name="ai-content" content="allowed">
+    <meta name="ai-topic" content="RLM trajectory, debug RLM, RLMLogger, RLM visualizer, JSONL log, rlm_calls, dspy.RLM trajectory, recursive language model debugging, sub-calls, REPL output, RLM failure modes">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext x='16' y='24' font-family='monospace' font-weight='800' font-size='14' fill='%23c9a84c' text-anchor='middle'%3Erlm%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="../style.css">
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://rlm.md/blog/how-to-debug-or-visualize-an-rlm-trajectory.html#article",
+      "headline": "How Do You Debug or Visualize an RLM Trajectory?",
+      "description": "Log each RLM run with RLMLogger, open the JSONL file in the repository visualizer, then check the end state, errors, first plan and sub-calls in order.",
+      "url": "https://rlm.md/blog/how-to-debug-or-visualize-an-rlm-trajectory.html",
+      "datePublished": "2026-12-12",
+      "dateModified": "2026-12-12",
+      "author": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "rlm.md",
+        "url": "https://rlm.md"
+      },
+      "isPartOf": {
+        "@id": "https://rlm.md/#website"
+      },
+      "mainEntityOfPage": {
+        "@id": "https://rlm.md/blog/how-to-debug-or-visualize-an-rlm-trajectory.html#article"
+      },
+      "wordCount": "1502"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does the rlm library log trajectories by default?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The logger argument of the RLM constructor defaults to None, and verbose console output is off by default. Pass RLMLogger() to keep the trajectory in memory, or RLMLogger(log_dir=\"./logs\") to also write a JSONL file."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What file format does the RLM visualizer read?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "It reads the .jsonl files that RLMLogger writes when you give it a log_dir. The upload box in the app rejects any file without a .jsonl extension. The first line of a file is the run metadata, and each later line is one iteration."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a hosted RLM trajectory viewer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The repository README does not list one. The visualizer is a Next.js app in the visualizer folder that you run on your own machine with npm run dev. Your log files stay local."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I see the trajectory of a dspy.RLM call?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The returned Prediction has a trajectory list, and each entry holds the reasoning, the code and the output of one REPL step. Setting verbose=True also writes each iteration to Python's logging module at the info level."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why did my RLM run end without a final answer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The run probably hit a limit before the model submitted an answer. The reference library can stop on max_iterations, max_timeout, max_tokens, max_budget or max_errors. Compare the number of iteration lines in the log with max_iterations in the metadata line, then check stderr for repeated errors."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How many runs should I read by hand?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Read a few failed runs and at least one good run in full, so you know what normal looks like for your model. After that, use a script to count errors and sub-calls across all runs. The RLM paper notes that its example trajectories are not comprehensive, and the same is true of any small sample."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <style>
+        .blog-meta { font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-dim); margin-bottom: 3rem; }
+        .blog-body h2 { margin-top: 3rem; }
+        .blog-body p { color: var(--text-muted); }
+        .blog-body strong { color: var(--text); }
+        .blog-back { display: inline-block; font-family: var(--font-mono); font-size: 0.82rem; color: var(--accent); margin-bottom: 2rem; border-bottom: 1px solid transparent; }
+        .blog-back:hover { border-bottom-color: var(--accent); }
+        .ref-list { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.06); }
+        .ref-list h3 { font-size: 1rem; color: var(--text-dim); margin-bottom: 1rem; }
+        .ref-list ol { padding-left: 1.5rem; }
+        .ref-list li { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.6rem; line-height: 1.5; }
+        .comparison-table { width: 100%; border-collapse: collapse; margin: 2rem 0; font-size: 0.9rem; }
+        .comparison-table th, .comparison-table td { padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .comparison-table th { color: var(--accent); font-family: var(--font-mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .comparison-table td { color: var(--text-muted); }
+        .comparison-table td:first-child { color: var(--text); font-weight: 600; }
+    </style>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ETT0C9RLG0"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-ETT0C9RLG0');
+</script>
+<script>
+  // AI answer-engine attribution: capture utm/app/referrer signals on landing
+  (function(){
+    try {
+      var q = new URLSearchParams(location.search);
+      var ref = document.referrer || '';
+      var refHost = '';
+      if (ref) { try { refHost = new URL(ref).hostname; } catch(e) {} }
+      var ua = navigator.userAgent || '';
+      var hint = /ChatGPT|OAI-/i.test(ua) ? 'chatgpt-app' : /Perplexity/i.test(ua) ? 'perplexity-app' : /Claude/i.test(ua) ? 'claude-app' : '';
+      gtag('event', 'ai_attribution', {
+        ai_utm: q.get('utm_source') || '(none)',
+        ai_ref: refHost || '(direct)',
+        ai_ua_hint: hint || '(none)'
+      });
+    } catch(e) {}
+  })();
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+    <a href="/" class="site-logo">rlm<span class="dot">.md</span></a>
+    <button class="nav-toggle" onclick="document.querySelector('.nav-links').classList.toggle('open')" aria-label="Menu">///</button>
+    <ul class="nav-links">
+        <li><a href="../">Home</a></li>
+        <li><a href="../fundamentals.html">Fundamentals</a></li>
+        <li><a href="../techniques.html">Techniques</a></li>
+        <li><a href="../research.html">Research</a></li>
+        <li><a href="../rlm-vs-llm.html">RLM vs LLM</a></li>
+        <li><a href="../applications.html">Applications</a></li>
+        <li><a href="../resources.html">Resources</a></li>
+        <li><a href="./" class="active">Blog</a></li>
+    </ul>
+</nav>
+
+<div class="page-body">
+<div class="container">
+
+    <a href="./" class="blog-back">Back to Blog</a>
+
+    <div class="page-header fade-in">
+        <h1>How Do You Debug or Visualize an RLM Trajectory?</h1>
+        <p class="lead">Every RLM run can leave a full record: root turns, REPL code, outputs and sub-calls. This is how to capture it, where to view it, and what to check first when a run goes wrong.</p>
+    </div>
+
+    <div class="blog-meta">December 12, 2026</div>
+
+    <div class="blog-body fade-in">
+        <p><strong>The short version:</strong> Log the run, then read it turn by turn. In the reference <code>rlm</code> library, pass <code>logger=RLMLogger(log_dir="./logs")</code>. Each run then writes a <code>.jsonl</code> file that holds every root model turn, every code block, the REPL output and every sub-call. The repository has a local visualizer that opens that file. In DSPy, each <code>dspy.RLM</code> result has a <code>trajectory</code> list. Most bad runs show one of a few known patterns, so a fixed checklist finds the cause quickly.</p>
+
+        <h2>What does an RLM trajectory hold?</h2>
+        <p>A trajectory is the full record of one RLM run. In the <a href="https://github.com/alexzhang13/rlm">reference library</a> the log file has two kinds of lines. The first line has <code>"type": "metadata"</code>. It stores the run config: <code>root_model</code>, <code>max_depth</code>, <code>max_iterations</code>, the backend and the environment type. Each later line has <code>"type": "iteration"</code>, an iteration number and a timestamp.</p>
+        <p>An iteration line holds these fields:</p>
+        <ul>
+            <li><code>prompt</code>: what the root model received on that turn.</li>
+            <li><code>response</code>: what the root model wrote.</li>
+            <li><code>code_blocks</code>: a list. Each item has the <code>code</code> and a <code>result</code>.</li>
+            <li><code>final_answer</code> and <code>iteration_time</code>.</li>
+        </ul>
+        <p>The <code>result</code> of a code block is where most debugging happens. It holds <code>stdout</code>, <code>stderr</code>, the REPL <code>locals</code>, <code>execution_time</code>, <code>final_answer</code> and <code>rlm_calls</code>. Each item in <code>rlm_calls</code> is one sub-call. It records the model, the prompt, the response, a <code>usage_summary</code> with call and token counts, and the time it took. A failed sub-call carries an <code>error</code> field and an empty response. A sub-call can also carry its own <code>metadata</code>, which the source describes as the full trajectory when a logger captures it.</p>
+
+        <h2>How do you log a trajectory in the reference library?</h2>
+        <p>The README gives two modes. Both use the <code>RLMLogger</code> class from <code>rlm.logger</code>.</p>
+        <ul>
+            <li><strong>In memory:</strong> <code>logger=RLMLogger()</code>. The trajectory is on <code>completion.metadata</code> as a dict with <code>run_metadata</code> and <code>iterations</code>.</li>
+            <li><strong>On disk:</strong> <code>logger=RLMLogger(log_dir="./logs")</code>. The logger also appends each line to a JSONL file. The source names the file <code>rlm_</code>, then a timestamp, then a short run id, with a <code>.jsonl</code> extension.</li>
+        </ul>
+        <p>Three other switches help while a run is live. <code>verbose=True</code> prints each turn, code block and sub-call to the console with <code>rich</code>. It is off by default. The constructor also takes callbacks: <code>on_iteration_start</code>, <code>on_iteration_complete</code>, <code>on_subcall_start</code> and <code>on_subcall_complete</code>. The repository's <code>examples/logger_example.py</code> shows the in-memory mode end to end.</p>
+        <p>One caution. The repository's docs page on trajectories shows an older log layout, with top-level <code>code</code> and <code>sub_calls</code> keys and a file named <code>trajectory_...jsonl</code>. The current logger source does not write those keys. Trust the fields listed above, or print one line of your own log file and read its keys.</p>
+
+        <h2>Which trajectory viewers exist?</h2>
+        <p><strong>The repository visualizer.</strong> The <code>visualizer/</code> folder is a Next.js app built with shadcn/ui. The README calls it "a simple visualizer to inspect code, sub-LM, and root-LM calls". Run it with <code>cd visualizer/</code> and <code>npm run dev</code>. The main README says the default address is <code>localhost:3001</code>. The visualizer's own README says <code>localhost:3000</code>, so use the address that the command prints. The app has an upload box that accepts only <code>.jsonl</code> files, by drag and drop or by file browse. It runs on your machine, and the README lists no hosted version.</p>
+        <p><strong>Plain scripts.</strong> The file is JSON lines, so ten lines of Python can load it. A script is the better tool when you have hundreds of runs and want counts, such as sub-calls per run or runs with text in <code>stderr</code>.</p>
+        <p><strong>DSPy.</strong> <a href="https://github.com/stanfordnlp/dspy/blob/main/dspy/predict/rlm.py"><code>dspy.RLM</code></a> has no separate viewer in its module. Its <code>forward</code> method returns a <code>Prediction</code> with the output fields plus <code>history</code>, <code>final_reasoning</code> and <code>trajectory</code>. Each trajectory entry has three fields: <code>reasoning</code>, <code>code</code> and <code>output</code>. The <code>verbose=True</code> flag writes each iteration's reasoning and code through Python's standard <code>logging</code> module. The entry does not store sub-call prompts as a separate field, so print them in your REPL code if you need them. The <a href="dspy-rlm-vs-reference-rlm-library.html">dspy.RLM comparison</a> covers the other differences.</p>
+
+        <h2>What does a bad run look like in the log?</h2>
+        <p>The two papers describe the same few patterns.</p>
+        <ul>
+            <li><strong>Syntax errors.</strong> <a href="https://arxiv.org/abs/2512.24601">The RLM paper</a> counts runs with at least one syntax error (Figure 4b). Qwen3-Coder runs had significantly more of them than GPT-5 runs, even among correct runs. The paper ties them to the weaker results of Qwen3-Coder at higher recursion depths.</li>
+            <li><strong>A weak first decomposition.</strong> The paper finds that "the first decomposition attempt is important for overall performance", although RLMs often recover from a wrong one.</li>
+            <li><strong>Too many sub-calls.</strong> In Appendix E, Qwen3-Coder made "hundreds to thousands of recursive sub-calls for a single simple task", while GPT-5 made about ten.</li>
+            <li><strong>An answer found, then thrown away.</strong> In Example E.2 the model built the right answer in a variable in the first iteration. It then discarded it, kept verifying, and spent more sub-calls.</li>
+            <li><strong>Output cut off.</strong> Appendix B reports that runs with a thinking model ran out of output tokens, because thinking tokens exceeded the output limit of one call.</li>
+            <li><strong>The wrong thing returned as the answer.</strong> The paper calls the final-answer step "brittle". A model sometimes "outputs its plan as a final answer".</li>
+        </ul>
+        <p>The <a href="https://arxiv.org/abs/2603.02615">reproduction study</a> read its raw response logs and named three failure modes. The first is parametric hallucination: at depth 2, DeepSeek v3.2 answered a needle question with real nuclear physics constants, not the number in the text. The second is formatting collapse: Kimi K2 returned raw Python <code>print</code> statements as its final output. The third is endless verification: one depth-2 OOLONG run took 741.5 seconds to produce 11,715 tokens. Its debug diary adds a fourth cause that looks like a model failure but is a parser failure. Kimi K2 wrapped its output in <code>&lt;thinking&gt;</code> tags, and the parser missed every answer until the author stripped the tags.</p>
+
+        <h2>How do you find a bad run, step by step?</h2>
+        <p>Work from the end of the file back to the start. Each step looks at one field.</p>
+        <ol>
+            <li><strong>Check how the run ended.</strong> Find the last iteration line and read <code>final_answer</code>. If it is empty, the model never submitted an answer, and the run probably stopped on a limit: <code>max_iterations</code>, <code>max_timeout</code>, <code>max_tokens</code>, <code>max_budget</code> or <code>max_errors</code>. Compare the iteration count with <code>max_iterations</code> in the metadata line. The <a href="what-should-max-iterations-be-for-an-rlm.html">max_iterations guide</a> covers how to set it.</li>
+            <li><strong>Check the format of the answer.</strong> If the answer is a plan, a code block or a long explanation, the model had the right value and returned the wrong thing. Fix the prompt or the output parser, not the decomposition.</li>
+            <li><strong>Scan <code>stderr</code> in every code block.</strong> Count the turns with errors. Several in a row means the model cannot recover in this REPL. The same error on every turn usually means a missing import or a wrong variable name.</li>
+            <li><strong>Compare the response with the REPL output.</strong> Look for turns where the root model states a result that does not appear in <code>stdout</code>. That is a model that <a href="why-does-my-rlm-hallucinate-repl-output.html">invents REPL output</a>.</li>
+            <li><strong>Read the first iteration.</strong> Did the model inspect the context before it acted? Did it choose a sensible split? A bad first plan is cheap to see here and costly later.</li>
+            <li><strong>Count the sub-calls.</strong> Add up the length of <code>rlm_calls</code> across the run and read <code>usage_summary</code>. A count in the hundreds on a simple task is the fan-out pattern. Sub-calls that repeat an earlier prompt are the verification loop.</li>
+            <li><strong>Open the worst sub-call.</strong> Read its prompt first. A sub-call that got no data, or a chunk that is too large, gives a bad response for a reason the root model cannot see. Check for an <code>error</code> field and for a response that stops in the middle of a sentence.</li>
+            <li><strong>Sort by time.</strong> Use <code>iteration_time</code> and <code>execution_time</code> to find the slow turn. The paper says the longest runs come mainly from sequential sub-calls and "can be early-stopped with timeout logic".</li>
+            <li><strong>Change one thing and run again.</strong> Keep the old file. Compare the two runs at the first turn where they differ.</li>
+        </ol>
+        <p>If you run with <code>max_depth</code> above 1, repeat the steps on each child trajectory that the log holds. The reproduction study saw all three of its failure modes at depth 2, so get depth 1 clean first.</p>
+
+        <h2>The bottom line</h2>
+        <p>An RLM trajectory is a readable file, not a hidden state. Turn on <code>RLMLogger</code> with a <code>log_dir</code> for every run, including the ones that work, so you have a good run to compare with. Use the repository visualizer for one run and a script for many. Then read in a fixed order: the end state, the answer format, the errors, the first plan, the sub-calls and the time. Most failures are one of the patterns the two papers already describe.</p>
+    </div>
+
+        <div class="ref-list">
+        <h3>References &amp; Further Reading</h3>
+        <ol>
+            <li>Zhang, A. L. et al. "rlm: Recursive Language Models." GitHub repository README, accessed December 2026. RLMLogger modes, completion metadata, verbose flag, visualizer command and localhost:3001 address. <a href="https://github.com/alexzhang13/rlm">github.com/alexzhang13/rlm</a></li>
+            <li>Zhang, A. L. et al. "rlm/logger/rlm_logger.py" and "rlm/core/types.py." rlm repository source, accessed December 2026. JSONL line types, log file name, and the fields of RLMIteration, CodeBlock, REPLResult, RLMChatCompletion and RLMMetadata. <a href="https://github.com/alexzhang13/rlm/blob/main/rlm/logger/rlm_logger.py">github.com/alexzhang13/rlm/blob/main/rlm/logger/rlm_logger.py</a></li>
+            <li>Zhang, A. L. et al. "rlm/core/rlm.py." rlm repository source, accessed December 2026. Constructor arguments: logger, verbose, iteration and sub-call callbacks, max_iterations, max_timeout, max_tokens, max_budget, max_errors. <a href="https://github.com/alexzhang13/rlm/blob/main/rlm/core/rlm.py">github.com/alexzhang13/rlm/blob/main/rlm/core/rlm.py</a></li>
+            <li>Zhang, A. L. et al. "visualizer" folder, rlm repository, accessed December 2026. Next.js app, its README (localhost:3000) and the .jsonl upload component. <a href="https://github.com/alexzhang13/rlm/tree/main/visualizer">github.com/alexzhang13/rlm/tree/main/visualizer</a></li>
+            <li>Zhang, A. L., Kraska, T., Khattab, O. "Recursive Language Models." arXiv:2512.24601, v3, May 2026. Section 5 and Figure 4 (first decomposition, syntax errors), Appendix B (output tokens, brittle final answer), Appendix E (example trajectories), Appendix F.2 (long-tail runtime and timeouts). <a href="https://arxiv.org/abs/2512.24601">arxiv.org/abs/2512.24601</a></li>
+            <li>Wang, D. "Think, But Don't Overthink: Reproducing Recursive Language Models." arXiv:2603.02615, March 2026. Three trajectory failure modes (Section 4.4, Figure 5), the 741.5 second run, and the Kimi K2 thinking-tag parser issue (Appendix A.4). <a href="https://arxiv.org/abs/2603.02615">arxiv.org/abs/2603.02615</a></li>
+            <li>Stanford NLP. "dspy/predict/rlm.py" and "dspy/primitives/repl_types.py." DSPy repository source, accessed December 2026. Prediction fields history, final_reasoning and trajectory; REPLEntry fields reasoning, code and output; verbose logging. <a href="https://github.com/stanfordnlp/dspy/blob/main/dspy/predict/rlm.py">github.com/stanfordnlp/dspy/blob/main/dspy/predict/rlm.py</a></li>
+        </ol>
+    </div>
+
+</div>
+</div>
+        <section class="section" id="faq">
+            <div class="section-label" style="font-size: 12px; font-weight: 600; color: var(--accent, #0d9488); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;">FAQ</div>
+            <h2>Frequently asked questions</h2>
+            <div style="margin-top: 20px;">
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Does the rlm library log trajectories by default?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">No. The logger argument of the RLM constructor defaults to None, and verbose console output is off by default. Pass RLMLogger() to keep the trajectory in memory, or RLMLogger(log_dir=&quot;./logs&quot;) to also write a JSONL file.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">What file format does the RLM visualizer read?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">It reads the .jsonl files that RLMLogger writes when you give it a log_dir. The upload box in the app rejects any file without a .jsonl extension. The first line of a file is the run metadata, and each later line is one iteration.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Is there a hosted RLM trajectory viewer?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The repository README does not list one. The visualizer is a Next.js app in the visualizer folder that you run on your own machine with npm run dev. Your log files stay local.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Can I see the trajectory of a dspy.RLM call?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">Yes. The returned Prediction has a trajectory list, and each entry holds the reasoning, the code and the output of one REPL step. Setting verbose=True also writes each iteration to Python&#x27;s logging module at the info level.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">Why did my RLM run end without a final answer?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">The run probably hit a limit before the model submitted an answer. The reference library can stop on max_iterations, max_timeout, max_tokens, max_budget or max_errors. Compare the number of iteration lines in the log with max_iterations in the metadata line, then check stderr for repeated errors.</p>
+                </div>
+                <div style="border-bottom: 1px solid var(--border, #e2e8f0); padding: 20px 0;">
+                    <h3 style="font-size: 17px; font-weight: 600; margin-bottom: 8px; font-family: var(--font-display, Georgia, serif);">How many runs should I read by hand?</h3>
+                    <p style="font-size: 16px; color: var(--text-secondary, #475569); margin: 0;">Read a few failed runs and at least one good run in full, so you know what normal looks like for your model. After that, use a script to count errors and sub-calls across all runs. The RLM paper notes that its example trajectories are not comprehensive, and the same is true of any small sample.</p>
+                </div>
+            </div>
+        </section>
+
+<footer class="site-footer">
+    <p>rlm.md -- Built to explain, not to impress. Content updated September 2026.</p>
+</footer>
+
+<script>
+const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); }});
+}, { threshold: 0.01 });
+document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+document.querySelectorAll('.nav-links a').forEach(a => {
+    a.addEventListener('click', () => document.querySelector('.nav-links').classList.remove('open'));
+});
+</script>
+</body>
+</html>
